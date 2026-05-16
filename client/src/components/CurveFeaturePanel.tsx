@@ -2,22 +2,15 @@
  * CurveFeaturePanel — Shows all curve features with exact LaTeX rendering.
  * Design: Professional Slate-Navy Engineering Dashboard
  *
- * Sections:
- *  - Derivatives (f', f'')
- *  - Domain
- *  - Continuity & Differentiability
- *  - Local Maxima / Minima
- *  - Inflection Points
- *  - Asymptotes (H, V, Oblique)
- *  - Monotonicity Intervals
- *  - Concavity Intervals
- *  - Tangent Line
+ * All numeric values come from the analysis engine's pre-computed exact
+ * TeX strings (xTex, yTex, slopeTex, tangentTex). No raw floats are
+ * displayed to the user — everything goes through MathExpr.
  */
 import { MathExpr } from './MathExpr';
 import type { CurveFeatures } from '@/lib/curveAnalysis';
 import { toLatex } from '@/lib/mathToLatex';
 
-/* ── Colour tokens (must match index.css) ───────────────────── */
+/* ── Colour tokens ──────────────────────────────────────────── */
 const SURFACE  = 'oklch(0.30 0.025 250)';
 const BORDER   = 'oklch(0.35 0.025 250)';
 const TEXT     = 'oklch(0.92 0.008 220)';
@@ -28,7 +21,7 @@ const ORANGE   = 'oklch(0.70 0.18 55)';
 const RED      = 'oklch(0.65 0.22 25)';
 const VIOLET   = 'oklch(0.65 0.20 300)';
 
-/* ── Reusable section wrapper ───────────────────────────────── */
+/* ── Section wrapper ────────────────────────────────────────── */
 function Section({ title, color = ACCENT, children }: {
   title: string; color?: string; children: React.ReactNode;
 }) {
@@ -53,7 +46,7 @@ function Section({ title, color = ACCENT, children }: {
   );
 }
 
-/* ── Row helper ─────────────────────────────────────────────── */
+/* ── Row ────────────────────────────────────────────────────── */
 function Row({ label, tex, note }: { label: string; tex: string; note?: string }) {
   return (
     <div style={{
@@ -84,7 +77,7 @@ function Badge({ text, color }: { text: string; color: string }) {
   );
 }
 
-/* ── Status indicator ───────────────────────────────────────── */
+/* ── Status row ─────────────────────────────────────────────── */
 function StatusRow({ label, ok, note }: { label: string; ok: boolean; note: string }) {
   return (
     <div style={{
@@ -120,15 +113,15 @@ export function CurveFeaturePanel({ fx, features, tangentX, onTangentXChange }: 
     tangentPoint,
     isContinuous, continuityNote,
     isDifferentiable, differentiabilityNote,
-    domain, domainTex,
+    domainTex,
   } = features;
 
   const fxTex   = toLatex(fx);
   const fpxTex  = fpxExact  ? toLatex(fpxExact)  : '\\text{(not computable)}';
   const fppxTex = fppxExact ? toLatex(fppxExact) : '\\text{(not computable)}';
 
-  const maxPts = criticalPoints.filter(p => p.kind === 'local_max');
-  const minPts = criticalPoints.filter(p => p.kind === 'local_min');
+  const maxPts    = criticalPoints.filter(p => p.kind === 'local_max');
+  const minPts    = criticalPoints.filter(p => p.kind === 'local_min');
   const saddlePts = criticalPoints.filter(p => p.kind === 'saddle');
 
   const horizAsymptotes   = asymptotes.filter(a => a.kind === 'horizontal');
@@ -154,49 +147,45 @@ export function CurveFeaturePanel({ fx, features, tangentX, onTangentXChange }: 
 
       {/* ── Continuity & Differentiability ──────────────────── */}
       <Section title="Continuity & Differentiability" color={ORANGE}>
-        <StatusRow label="Continuous" ok={isContinuous} note={continuityNote} />
+        <StatusRow label="Continuous"     ok={isContinuous}     note={continuityNote} />
         <StatusRow label="Differentiable" ok={isDifferentiable} note={differentiabilityNote} />
       </Section>
 
       {/* ── Critical Points ─────────────────────────────────── */}
       {criticalPoints.length > 0 && (
-        <Section title="Critical Points  (f'(x) = 0)" color={GREEN}>
+        <Section title="Critical Points  (f\u2032(x) = 0)" color={GREEN}>
           {maxPts.map((p, i) => (
             <div key={`max-${i}`} style={{ padding: '6px 0', borderBottom: `1px solid ${BORDER}` }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <Badge text="Local Maximum" color={GREEN} />
-                <span style={{ fontSize: 11, color: MUTED, fontFamily: 'JetBrains Mono' }}>
-                  x ≈ {p.x.toFixed(6)}
-                </span>
+              <Badge text="Local Maximum" color={GREEN} />
+              <div style={{ marginTop: 4 }}>
+                <MathExpr tex={`x = ${p.xTex},\\quad f\\!\\left(${p.xTex}\\right) = ${p.yTex}`} />
               </div>
-              <MathExpr tex={`x = ${p.xTex},\\quad f(${p.xTex}) = ${p.yTex}`} />
-              <div style={{ fontSize: 11, color: MUTED, marginTop: 4 }}>
-                Second derivative test: <MathExpr tex={`f''(${p.xTex}) < 0`} />
+              <div style={{ marginTop: 4, fontSize: 11, color: MUTED }}>
+                Second derivative test:&nbsp;
+                <MathExpr tex={`f''\\!\\left(${p.xTex}\\right) < 0`} />
               </div>
             </div>
           ))}
           {minPts.map((p, i) => (
             <div key={`min-${i}`} style={{ padding: '6px 0', borderBottom: `1px solid ${BORDER}` }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <Badge text="Local Minimum" color={ACCENT} />
-                <span style={{ fontSize: 11, color: MUTED, fontFamily: 'JetBrains Mono' }}>
-                  x ≈ {p.x.toFixed(6)}
-                </span>
+              <Badge text="Local Minimum" color={ACCENT} />
+              <div style={{ marginTop: 4 }}>
+                <MathExpr tex={`x = ${p.xTex},\\quad f\\!\\left(${p.xTex}\\right) = ${p.yTex}`} />
               </div>
-              <MathExpr tex={`x = ${p.xTex},\\quad f(${p.xTex}) = ${p.yTex}`} />
-              <div style={{ fontSize: 11, color: MUTED, marginTop: 4 }}>
-                Second derivative test: <MathExpr tex={`f''(${p.xTex}) > 0`} />
+              <div style={{ marginTop: 4, fontSize: 11, color: MUTED }}>
+                Second derivative test:&nbsp;
+                <MathExpr tex={`f''\\!\\left(${p.xTex}\\right) > 0`} />
               </div>
             </div>
           ))}
           {saddlePts.map((p, i) => (
             <div key={`saddle-${i}`} style={{ padding: '6px 0', borderBottom: `1px solid ${BORDER}` }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <Badge text="Saddle / Inconclusive" color={ORANGE} />
+              <Badge text="Saddle / Inconclusive" color={ORANGE} />
+              <div style={{ marginTop: 4 }}>
+                <MathExpr tex={`x = ${p.xTex},\\quad f\\!\\left(${p.xTex}\\right) = ${p.yTex}`} />
               </div>
-              <MathExpr tex={`x = ${p.xTex},\\quad f(${p.xTex}) = ${p.yTex}`} />
               <div style={{ fontSize: 11, color: MUTED, marginTop: 4 }}>
-                f''(x) = 0 at this point; higher-order test needed
+                f''(x) = 0 here; higher-order test needed
               </div>
             </div>
           ))}
@@ -205,16 +194,13 @@ export function CurveFeaturePanel({ fx, features, tangentX, onTangentXChange }: 
 
       {/* ── Inflection Points ───────────────────────────────── */}
       {inflectionPoints.length > 0 && (
-        <Section title="Inflection Points  (f''(x) = 0, sign change)" color={ORANGE}>
+        <Section title="Inflection Points  (f\u2033(x) = 0, sign change)" color={ORANGE}>
           {inflectionPoints.map((p, i) => (
             <div key={i} style={{ padding: '6px 0', borderBottom: `1px solid ${BORDER}` }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <Badge text="Inflection" color={ORANGE} />
-                <span style={{ fontSize: 11, color: MUTED, fontFamily: 'JetBrains Mono' }}>
-                  x ≈ {p.x.toFixed(6)}
-                </span>
+              <Badge text="Inflection" color={ORANGE} />
+              <div style={{ marginTop: 4 }}>
+                <MathExpr tex={`x = ${p.xTex},\\quad f\\!\\left(${p.xTex}\\right) = ${p.yTex}`} />
               </div>
-              <MathExpr tex={`x = ${p.xTex},\\quad f(${p.xTex}) = ${p.yTex}`} />
               <div style={{ fontSize: 11, color: MUTED, marginTop: 4 }}>
                 Concavity changes sign at this point
               </div>
@@ -251,7 +237,10 @@ export function CurveFeaturePanel({ fx, features, tangentX, onTangentXChange }: 
       {monotonicityIntervals.length > 0 && (
         <Section title="Monotonicity" color={ACCENT}>
           {monotonicityIntervals.map((m, i) => (
-            <div key={i} style={{ padding: '4px 0', borderBottom: `1px solid ${BORDER}`, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div key={i} style={{
+              padding: '5px 0', borderBottom: `1px solid ${BORDER}`,
+              display: 'flex', alignItems: 'center', gap: 10,
+            }}>
               <Badge
                 text={m.direction === 'increasing' ? '↑ Increasing' : '↓ Decreasing'}
                 color={m.direction === 'increasing' ? GREEN : RED}
@@ -266,7 +255,10 @@ export function CurveFeaturePanel({ fx, features, tangentX, onTangentXChange }: 
       {concavityIntervals.length > 0 && (
         <Section title="Concavity" color={VIOLET}>
           {concavityIntervals.map((c, i) => (
-            <div key={i} style={{ padding: '4px 0', borderBottom: `1px solid ${BORDER}`, display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div key={i} style={{
+              padding: '5px 0', borderBottom: `1px solid ${BORDER}`,
+              display: 'flex', alignItems: 'center', gap: 10,
+            }}>
               <Badge
                 text={c.direction === 'up' ? '∪ Concave Up' : '∩ Concave Down'}
                 color={c.direction === 'up' ? ACCENT : ORANGE}
@@ -281,25 +273,30 @@ export function CurveFeaturePanel({ fx, features, tangentX, onTangentXChange }: 
       {tangentPoint && (
         <Section title="Equation of Tangent Line" color={VIOLET}>
           <div style={{ padding: '4px 0', borderBottom: `1px solid ${BORDER}` }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <Badge text="At point" color={VIOLET} />
-              <span style={{ fontSize: 11, color: MUTED, fontFamily: 'JetBrains Mono' }}>
-                x ≈ {tangentPoint.x.toFixed(6)}
-              </span>
-            </div>
-            <MathExpr tex={`\\text{Point: }\\left(${tangentPoint.xTex},\\;${tangentPoint.yTex}\\right)`} />
+            <Badge text="Point" color={VIOLET} />
             <div style={{ marginTop: 6 }}>
-              <MathExpr tex={`\\text{Slope: }m = f'(${tangentPoint.xTex}) = ${tangentPoint.slope.toPrecision(6)}`} />
+              <MathExpr tex={`\\left(${tangentPoint.xTex},\\;${tangentPoint.yTex}\\right)`} />
             </div>
-            <div style={{ marginTop: 6 }}>
-              <MathExpr tex={tangentPoint.tangentTex} />
+            <div style={{ marginTop: 8 }}>
+              <span style={{ fontSize: 12, color: MUTED, fontFamily: 'JetBrains Mono' }}>Slope:</span>
+              <div style={{ marginTop: 4 }}>
+                <MathExpr tex={`m = f'\\!\\left(${tangentPoint.xTex}\\right) = ${tangentPoint.slopeTex}`} />
+              </div>
+            </div>
+            <div style={{ marginTop: 8 }}>
+              <span style={{ fontSize: 12, color: MUTED, fontFamily: 'JetBrains Mono' }}>Equation:</span>
+              <div style={{ marginTop: 4 }}>
+                <MathExpr tex={tangentPoint.tangentTex} />
+              </div>
             </div>
           </div>
 
           {/* Custom tangent x input */}
           {onTangentXChange && (
-            <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 12, color: MUTED, fontFamily: 'JetBrains Mono' }}>Tangent at x =</span>
+            <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ fontSize: 12, color: MUTED, fontFamily: 'JetBrains Mono' }}>
+                Change tangent point — x =
+              </span>
               <input
                 type="number"
                 defaultValue={tangentX}
@@ -315,10 +312,10 @@ export function CurveFeaturePanel({ fx, features, tangentX, onTangentXChange }: 
                   }
                 }}
                 style={{
-                  width: 80, padding: '4px 8px', borderRadius: 6,
+                  width: 90, padding: '5px 10px', borderRadius: 6,
                   background: 'oklch(0.27 0.03 250)',
                   border: '1px solid oklch(0.40 0.025 250)',
-                  color: TEXT, fontSize: 12,
+                  color: TEXT, fontSize: 13,
                   fontFamily: 'JetBrains Mono, monospace',
                   outline: 'none',
                 }}
