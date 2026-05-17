@@ -256,11 +256,10 @@ export default function Home() {
     <div>
       {fx ? (
         <FunctionGraph
-          fx={fx} fpx={fpx} fppx={fppx}
+          fx={fx}
           features={features ?? undefined}
           xMin={xMin} xMax={xMax}
-          showDerivatives
-          tangentX={tangentX}
+          tangentPoint={features?.tangentPoint}
         />
       ) : (
         <div style={{
@@ -454,7 +453,7 @@ export default function Home() {
         {/* Main content */}
         <main style={{
           flex: 1, overflowY: 'auto',
-          padding: '20px 20px 80px',
+          padding: '20px 20px 90px',
         }}>
           {tab === 'analyzer'  && <AnalyzerContent />}
           {tab === 'graph'     && <GraphContent />}
@@ -462,14 +461,15 @@ export default function Home() {
         </main>
       </div>
 
-      {/* ── Mobile bottom tab bar ────────────────────────────── */}
+      {/* ── Mobile bottom tab bar (thumb-friendly) ──────────────── */}
       <nav
         className="lg:hidden"
         style={{
           position: 'fixed', bottom: 0, left: 0, right: 0,
-          height: 60, background: 'oklch(0.20 0.03 250)',
+          height: 72, background: 'oklch(0.20 0.03 250)',
           borderTop: `1px solid ${BORDER}`,
           display: 'flex', zIndex: 50,
+          boxShadow: '0 -2px 12px rgba(0,0,0,0.3)',
         }}
       >
         {TABS.map(({ id, label, Icon }) => (
@@ -478,14 +478,24 @@ export default function Home() {
             onClick={() => setTab(id)}
             style={{
               flex: 1, display: 'flex', flexDirection: 'column',
-              alignItems: 'center', justifyContent: 'center', gap: 3,
-              background: 'none', border: 'none', cursor: 'pointer',
+              alignItems: 'center', justifyContent: 'center', gap: 5,
+              background: tab === id ? `${ACCENT}11` : 'transparent',
+              border: 'none', cursor: 'pointer',
               color: tab === id ? ACCENT : MUTED,
-              transition: 'color 0.15s',
+              transition: 'all 0.15s',
+              padding: '8px 4px',
+              minHeight: 64,
+              borderTop: tab === id ? `2px solid ${ACCENT}` : 'none',
+            }}
+            onMouseEnter={e => {
+              if (tab !== id) e.currentTarget.style.background = `${MUTED}08`;
+            }}
+            onMouseLeave={e => {
+              e.currentTarget.style.background = tab === id ? `${ACCENT}11` : 'transparent';
             }}
           >
-            <Icon size={18} />
-            <span style={{ fontSize: 10, fontFamily: 'Inter', fontWeight: tab === id ? 600 : 400 }}>
+            <Icon size={20} />
+            <span style={{ fontSize: 11, fontFamily: 'Inter', fontWeight: tab === id ? 600 : 400, letterSpacing: '0.3px' }}>
               {label}
             </span>
           </button>

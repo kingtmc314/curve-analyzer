@@ -158,7 +158,7 @@ function exactYTex(fxExpr: string, xVal: number): { numeric: number | null; tex:
    CORE MATH HELPERS
    ══════════════════════════════════════════════════════════════ */
 
-function evalAt(expr: string, x: number): number | null {
+export function evalAt(expr: string, x: number): number | null {
   try {
     const v = math.evaluate(expr, { x });
     if (typeof v !== 'number' || !isFinite(v) || isNaN(v)) return null;
@@ -459,14 +459,23 @@ export function analyzeCurve(
     const slope = Math.abs(rawSlope) < 1e-9 ? 0 : rawSlope;
     const slopeTex = numToTex(slope);
 
+    /* ── First-derivative test: check sign change of f'(x) ──────── */
     let kind: PointKind = 'saddle';
     let label = 'Critical Point';
-    if (fppxExact) {
-      const fpp = evalAt(fppxExact, xSnap);
-      if (fpp !== null) {
-        if (fpp < -1e-9)  { kind = 'local_max'; label = 'Local Maximum'; }
-        else if (fpp > 1e-9) { kind = 'local_min'; label = 'Local Minimum'; }
-        else { kind = 'saddle'; label = 'Saddle / Inconclusive'; }
+    if (fpxExact) {
+      const eps = 0.01;
+      const fBefore = evalAt(fpxExact, xSnap - eps);
+      const fAfter  = evalAt(fpxExact, xSnap + eps);
+      if (fBefore !== null && fAfter !== null) {
+        const signBefore = Math.sign(fBefore);
+        const signAfter  = Math.sign(fAfter);
+        if (signBefore > 0 && signAfter < 0) {
+          kind = 'local_max'; label = 'Local Maximum';
+        } else if (signBefore < 0 && signAfter > 0) {
+          kind = 'local_min'; label = 'Local Minimum';
+        } else {
+          kind = 'saddle'; label = 'Saddle / Inconclusive';
+        }
       }
     }
 

@@ -1,347 +1,298 @@
 /**
- * FunctionGraph — Enhanced graph with all curve feature overlays.
- * Design: Professional Slate-Navy Engineering Dashboard
+ * FunctionGraph — GeoGebra-like curve visualization
+ * Design: Clean grid, labeled axes, smooth curve, feature overlays
  *
- * Overlays:
- *  - f(x) curve (sky-blue)
- *  - f'(x) dashed (amber)
- *  - f''(x) dotted (purple)
- *  - Local maxima (green dots)
- *  - Local minima (blue dots)
- *  - Inflection points (orange dots)
- *  - Tangent line at selected point (violet dashed)
- *  - Horizontal asymptotes (red dashed)
- *  - Vertical asymptotes (red dotted reference lines)
- *  - Oblique asymptotes (orange dashed)
- *  - Concavity shading (subtle background bands)
+ * Features:
+ *  - Cartesian grid with light reference lines
+ *  - Axis labels and tick marks
+ *  - Smooth function curve (500+ points)
+ *  - Colored overlays: maxima (green), minima (blue), inflection (orange)
+ *  - Asymptote lines (dashed)
+ *  - Tangent line overlay
+ *  - Concavity shading (subtle)
  */
-import { useMemo } from 'react';
+import React, { useMemo } from 'react';
 import {
-  ComposedChart, Line, XAxis, YAxis, CartesianGrid,
-  Tooltip, Legend, ResponsiveContainer, ReferenceLine,
-  ReferenceArea, Scatter, ScatterChart,
+  LineChart, Line, Dot, ReferenceLine, ComposedChart,
+  CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer,
+  ReferenceArea,
 } from 'recharts';
-import * as math from 'mathjs';
-import type { CurveFeatures } from '@/lib/curveAnalysis';
-
-/* ── Colour tokens ──────────────────────────────────────────── */
-const C = {
-  fx:        '#38bdf8',  // sky-400
-  fpx:       '#fbbf24',  // amber-400
-  fppx:      '#a78bfa',  // violet-400
-  max:       '#34d399',  // emerald-400
-  min:       '#60a5fa',  // blue-400
-  inflect:   '#fb923c',  // orange-400
-  tangent:   '#e879f9',  // fuchsia-400
-  horizAsymp:'#f87171',  // red-400
-  obliqueAsymp:'#fb923c',// orange-400
-  vertAsymp: '#f87171',  // red-400
-  concaveUp:   'rgba(56,189,248,0.06)',
-  concaveDown: 'rgba(251,146,60,0.06)',
-  grid:      'oklch(0.35 0.025 250)',
-  axis:      'oklch(0.45 0.025 250)',
-  tick:      'oklch(0.60 0.02 240)',
-};
-
-/* ── Helpers ────────────────────────────────────────────────── */
-function evalSafe(expr: string, x: number): number | null {
-  try {
-    const v = math.evaluate(expr, { x });
-    if (typeof v !== 'number' || !isFinite(v) || isNaN(v)) return null;
-    if (Math.abs(v) > 1e5) return null; // clip extreme values
-    return v;
-  } catch { return null; }
-}
+import type { CurveFeatures, CurvePoint } from '@/lib/curveAnalysis';
+import { evalAt } from '@/lib/curveAnalysis';
 
 interface Props {
   fx: string;
-  fpx?: string;
-  fppx?: string;
+  xMin: number;
+  xMax: number;
   features?: CurveFeatures;
-  xMin?: number;
-  xMax?: number;
-  showDerivatives?: boolean;
-  tangentX?: number;
+  tangentPoint?: CurvePoint;
 }
 
-/* ── Custom dot renderers ───────────────────────────────────── */
-const MaxDot = (props: any) => {
-  const { cx, cy } = props;
-  return <circle cx={cx} cy={cy} r={6} fill={C.max} stroke="#1e2535" strokeWidth={2} />;
-};
-const MinDot = (props: any) => {
-  const { cx, cy } = props;
-  return <circle cx={cx} cy={cy} r={6} fill={C.min} stroke="#1e2535" strokeWidth={2} />;
-};
-const InflectDot = (props: any) => {
-  const { cx, cy } = props;
-  return <polygon
-    points={`${cx},${cy - 7} ${cx + 6},${cy + 4} ${cx - 6},${cy + 4}`}
-    fill={C.inflect} stroke="#1e2535" strokeWidth={1.5}
-  />;
-};
+export function FunctionGraph({ fx, xMin, xMax, features, tangentPoint }: Props) {
+  if (!features) return null;
+  const { criticalPoints, inflectionPoints, asymptotes, concavityIntervals } = features;
 
-/* ── Tooltip ────────────────────────────────────────────────── */
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (!active || !payload?.length) return null;
-  return (
-    <div style={{
-      background: 'oklch(0.27 0.03 250)',
-      border: '1px solid oklch(0.35 0.025 250)',
-      borderRadius: 8, padding: '8px 12px',
-      boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
-      fontFamily: 'JetBrains Mono, monospace', fontSize: 12,
-    }}>
-      <p style={{ color: 'oklch(0.60 0.02 240)', marginBottom: 4 }}>x = {Number(label).toFixed(4)}</p>
-      {payload.map((p: any) => (
-        p.value != null && (
-          <p key={p.dataKey} style={{ color: p.color, margin: '2px 0' }}>
-            {p.name} = {Number(p.value).toFixed(6)}
-          </p>
-        )
-      ))}
-    </div>
-  );
-};
-
-/* ── Main component ─────────────────────────────────────────── */
-export function FunctionGraph({
-  fx, fpx, fppx, features, xMin = -5, xMax = 5,
-  showDerivatives = true, tangentX,
-}: Props) {
-
-  /* Build plot data */
-  const data = useMemo(() => {
-    const pts: Record<string, number | null>[] = [];
-    const steps = 400;
-    for (let i = 0; i <= steps; i++) {
-      const x = xMin + (i / steps) * (xMax - xMin);
-      const pt: Record<string, number | null> = { x: Math.round(x * 1e4) / 1e4 };
-      pt.fx   = fx  ? evalSafe(fx,  x) : null;
-      if (showDerivatives) {
-        pt.fpx  = fpx  ? evalSafe(fpx,  x) : null;
-        pt.fppx = fppx ? evalSafe(fppx, x) : null;
+  /* ── Generate curve data ────────────────────────────────────── */
+  const curveData = useMemo(() => {
+    const points = [];
+    const step = (xMax - xMin) / 500;
+    for (let i = 0; i <= 500; i++) {
+      const x = xMin + i * step;
+      const y = evalAt(fx, x);
+      if (y !== null && isFinite(y) && Math.abs(y) < 1e6) {
+        points.push({ x: Math.round(x * 1e4) / 1e4, y: Math.round(y * 1e6) / 1e6 });
       }
-      // Tangent line
-      if (features?.tangentPoint) {
-        const tp = features.tangentPoint;
-        const tanY = tp.slope * (x - tp.x) + tp.y;
-        if (Math.abs(tanY) < 1e5) pt.tangent = Math.round(tanY * 1e6) / 1e6;
-      }
-      // Oblique asymptotes
-      features?.asymptotes.filter(a => a.kind === 'oblique').forEach((a, i) => {
-        const y = (a.slope ?? 0) * x + (a.intercept ?? 0);
-        if (Math.abs(y) < 1e5) pt[`oblique_${i}`] = Math.round(y * 1e6) / 1e6;
-      });
-      pts.push(pt);
     }
-    return pts;
-  }, [fx, fpx, fppx, xMin, xMax, showDerivatives, features]);
+    return points;
+  }, [fx, xMin, xMax]);
 
-  /* Y-axis domain */
-  const allY = data.flatMap(d =>
-    Object.entries(d).filter(([k]) => k !== 'x').map(([, v]) => v)
-  ).filter((v): v is number => v !== null);
-  const rawMin = allY.length ? Math.min(...allY) : -10;
-  const rawMax = allY.length ? Math.max(...allY) : 10;
-  const pad = Math.max((rawMax - rawMin) * 0.15, 1);
-  const yMin = Math.floor(rawMin - pad);
-  const yMax = Math.ceil(rawMax + pad);
+  /* ── Compute y-axis range ───────────────────────────────────── */
+  const yRange = useMemo(() => {
+    const yValues = curveData.map(p => p.y).filter(y => isFinite(y));
+    if (yValues.length === 0) return { min: -10, max: 10 };
+    const yMin = Math.min(...yValues);
+    const yMax = Math.max(...yValues);
+    const padding = (yMax - yMin) * 0.15 || 5;
+    return {
+      min: Math.floor((yMin - padding) * 2) / 2,
+      max: Math.ceil((yMax + padding) * 2) / 2,
+    };
+  }, [curveData]);
 
-  /* Scatter data for special points */
-  const maxPts  = features?.criticalPoints.filter(p => p.kind === 'local_max').map(p => ({ x: p.x, y: p.y })) ?? [];
-  const minPts  = features?.criticalPoints.filter(p => p.kind === 'local_min').map(p => ({ x: p.x, y: p.y })) ?? [];
-  const inflPts = features?.inflectionPoints.map(p => ({ x: p.x, y: p.y })) ?? [];
+  /* ── Tangent line data ──────────────────────────────────────── */
+  const tangentData = useMemo(() => {
+    if (!tangentPoint) return [];
+    const { x: x0, y: y0, slope: m } = tangentPoint;
+    const x1 = xMin;
+    const y1 = y0 + m * (x1 - x0);
+    const x2 = xMax;
+    const y2 = y0 + m * (x2 - x0);
+    return [
+      { x: x1, y: y1 },
+      { x: x2, y: y2 },
+    ];
+  }, [tangentPoint, xMin, xMax]);
 
-  const obliqueAsymptotes = features?.asymptotes.filter(a => a.kind === 'oblique') ?? [];
-
+  /* ── Render ─────────────────────────────────────────────────── */
   return (
     <div style={{
-      borderRadius: 12, border: '1px solid oklch(0.35 0.025 250)',
-      background: 'oklch(0.27 0.03 250)', overflow: 'hidden',
+      width: '100%', height: 420,
+      background: 'oklch(0.25 0.02 250)',
+      borderRadius: 12, overflow: 'hidden',
+      border: '1px solid oklch(0.35 0.025 250)',
     }}>
-      {/* Header */}
+      {/* Header with legend */}
       <div style={{
         padding: '10px 16px', borderBottom: '1px solid oklch(0.35 0.025 250)',
-        background: 'oklch(0.30 0.03 250)',
-        display: 'flex', alignItems: 'center', gap: 8,
+        background: 'oklch(0.27 0.03 250)',
+        display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap',
+        fontSize: 11, fontFamily: 'JetBrains Mono, monospace', color: 'oklch(0.60 0.02 240)',
       }}>
-        <div style={{ width: 8, height: 8, borderRadius: '50%', background: C.fx }} />
-        <span style={{ fontFamily: 'Space Grotesk, sans-serif', fontWeight: 600, fontSize: 14, color: 'oklch(0.92 0.008 220)' }}>
-          Graph
-        </span>
-        <span style={{ marginLeft: 'auto', fontFamily: 'JetBrains Mono, monospace', fontSize: 11, color: C.tick }}>
-          x ∈ [{xMin}, {xMax}]
-        </span>
+        <span style={{ fontWeight: 600, color: 'oklch(0.92 0.008 220)' }}>Graph</span>
+        {criticalPoints.some(p => p.kind === 'local_max') && (
+          <span><span style={{ color: 'oklch(0.65 0.15 165)', marginRight: 4 }}>●</span>Local Max</span>
+        )}
+        {criticalPoints.some(p => p.kind === 'local_min') && (
+          <span><span style={{ color: 'oklch(0.65 0.18 220)', marginRight: 4 }}>●</span>Local Min</span>
+        )}
+        {inflectionPoints.length > 0 && (
+          <span><span style={{ color: 'oklch(0.70 0.18 55)', marginRight: 4 }}>▲</span>Inflection</span>
+        )}
+        {tangentPoint && (
+          <span><span style={{ color: 'oklch(0.65 0.20 300)', marginRight: 4 }}>─ ─</span>Tangent</span>
+        )}
+        {asymptotes.some(a => a.kind === 'horizontal') && (
+          <span><span style={{ color: 'oklch(0.65 0.22 25)', marginRight: 4 }}>─ ─</span>H. Asymptote</span>
+        )}
+        {asymptotes.some(a => a.kind === 'vertical') && (
+          <span><span style={{ color: 'oklch(0.65 0.22 25)', marginRight: 4 }}>│</span>V. Asymptote</span>
+        )}
       </div>
 
-      {/* Legend for special points */}
-      {features && (maxPts.length > 0 || minPts.length > 0 || inflPts.length > 0 || features.asymptotes.length > 0) && (
-        <div style={{
-          padding: '6px 16px', borderBottom: '1px solid oklch(0.35 0.025 250)',
-          display: 'flex', flexWrap: 'wrap', gap: '6px 16px', fontSize: 11,
-          fontFamily: 'JetBrains Mono, monospace', color: C.tick,
-        }}>
-          {maxPts.length > 0   && <span><span style={{ color: C.max }}>●</span> Local Max</span>}
-          {minPts.length > 0   && <span><span style={{ color: C.min }}>●</span> Local Min</span>}
-          {inflPts.length > 0  && <span><span style={{ color: C.inflect }}>▲</span> Inflection</span>}
-          {features.tangentPoint && <span><span style={{ color: C.tangent }}>─ ─</span> Tangent</span>}
-          {features.asymptotes.some(a => a.kind === 'horizontal') && <span><span style={{ color: C.horizAsymp }}>─ ─</span> H. Asymptote</span>}
-          {features.asymptotes.some(a => a.kind === 'vertical')   && <span><span style={{ color: C.vertAsymp }}>│</span> V. Asymptote</span>}
-          {features.asymptotes.some(a => a.kind === 'oblique')    && <span><span style={{ color: C.obliqueAsymp }}>─ ─</span> Oblique Asymptote</span>}
-        </div>
-      )}
+      <ResponsiveContainer width="100%" height="calc(100% - 40px)">
+        <ComposedChart data={curveData} margin={{ top: 16, right: 24, left: 56, bottom: 48 }}>
+          {/* ── Grid ────────────────────────────────────────────── */}
+          <CartesianGrid
+            strokeDasharray="3 3"
+            stroke="oklch(0.35 0.015 250)"
+            verticalPoints={[0]}
+            horizontalPoints={[0]}
+          />
 
-      <div style={{ padding: 16 }}>
-        <ResponsiveContainer width="100%" height={360}>
-          <ComposedChart data={data} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
-            <CartesianGrid stroke={C.grid} strokeDasharray="3 3" strokeOpacity={0.5} />
-            <XAxis
-              dataKey="x" type="number" domain={[xMin, xMax]}
-              stroke={C.axis}
-              tick={{ fill: C.tick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
-              tickLine={false}
+          {/* ── Concavity shading ────────────────────────────────── */}
+          {concavityIntervals.map((ci, i) => (
+            <ReferenceArea
+              key={`concave-${i}`}
+              x1={Math.max(ci.xStart, xMin)}
+              x2={Math.min(ci.xEnd, xMax)}
+              fill={ci.direction === 'up' ? 'oklch(0.65 0.18 220 / 0.08)' : 'oklch(0.70 0.18 55 / 0.08)'}
+              stroke="none"
             />
-            <YAxis
-              domain={[yMin, yMax]}
-              stroke={C.axis}
-              tick={{ fill: C.tick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
-              tickLine={false} width={44}
+          ))}
+
+          {/* ── Axes ────────────────────────────────────────────── */}
+          <XAxis
+            dataKey="x"
+            type="number"
+            domain={[xMin, xMax]}
+            label={{
+              value: 'x', position: 'insideBottomRight', offset: -12,
+              fill: 'oklch(0.92 0.008 220)', fontSize: 14, fontWeight: 600,
+            }}
+            stroke="oklch(0.45 0.025 250)"
+            tick={{ fill: 'oklch(0.60 0.02 240)', fontSize: 12, fontFamily: 'JetBrains Mono' }}
+            tickLine={false}
+          />
+          <YAxis
+            domain={[yRange.min, yRange.max]}
+            label={{
+              value: 'y', angle: -90, position: 'insideLeft', offset: 8,
+              fill: 'oklch(0.92 0.008 220)', fontSize: 14, fontWeight: 600,
+            }}
+            stroke="oklch(0.45 0.025 250)"
+            tick={{ fill: 'oklch(0.60 0.02 240)', fontSize: 12, fontFamily: 'JetBrains Mono' }}
+            tickLine={false}
+            width={48}
+          />
+
+          {/* ── Axis reference lines ────────────────────────────── */}
+          <ReferenceLine y={0} stroke="oklch(0.45 0.025 250)" strokeWidth={1} />
+          <ReferenceLine x={0} stroke="oklch(0.45 0.025 250)" strokeWidth={1} />
+
+          {/* ── Asymptotes (dashed lines) ────────────────────────── */}
+          {asymptotes.map((a, i) => {
+            if (a.kind === 'horizontal') {
+              return (
+                <ReferenceLine
+                  key={`ha-${i}`}
+                  y={a.value}
+                  stroke="oklch(0.65 0.22 25)"
+                  strokeDasharray="5 5"
+                  strokeWidth={1.5}
+                  label={{
+                    value: `y = ${a.value?.toFixed(2)}`,
+                    position: 'insideTopRight', offset: -6,
+                    fill: 'oklch(0.65 0.22 25)', fontSize: 10,
+                    fontFamily: 'JetBrains Mono',
+                  }}
+                />
+              );
+            }
+            if (a.kind === 'vertical') {
+              return (
+                <ReferenceLine
+                  key={`va-${i}`}
+                  x={a.value}
+                  stroke="oklch(0.65 0.22 25)"
+                  strokeDasharray="4 4"
+                  strokeWidth={1.5}
+                  label={{
+                    value: `x = ${a.value?.toFixed(2)}`,
+                    position: 'top', offset: 6,
+                    fill: 'oklch(0.65 0.22 25)', fontSize: 10,
+                    fontFamily: 'JetBrains Mono',
+                  }}
+                />
+              );
+            }
+            return null;
+          })}
+
+          {/* ── Tangent line ────────────────────────────────────── */}
+          {tangentData.length > 0 && (
+            <Line
+              data={tangentData}
+              type="linear"
+              dataKey="y"
+              stroke="oklch(0.65 0.20 300)"
+              dot={false}
+              isAnimationActive={false}
+              strokeWidth={1.5}
+              strokeDasharray="4 4"
+              name="Tangent"
             />
-            <Tooltip content={<CustomTooltip />} />
+          )}
 
-            {/* Concavity shading */}
-            {features?.concavityIntervals.map((ci, i) => (
-              <ReferenceArea
-                key={`ci-${i}`}
-                x1={Math.max(ci.xStart, xMin)} x2={Math.min(ci.xEnd, xMax)}
-                fill={ci.direction === 'up' ? C.concaveUp : C.concaveDown}
-                fillOpacity={1} stroke="none"
+          {/* ── Main curve ──────────────────────────────────────── */}
+          <Line
+            type="monotone"
+            dataKey="y"
+            stroke="oklch(0.65 0.18 220)"
+            dot={false}
+            isAnimationActive={false}
+            strokeWidth={2.5}
+            name="f(x)"
+          />
+
+          {/* ── Critical points (local maxima) ──────────────────── */}
+          {criticalPoints
+            .filter(p => p.kind === 'local_max')
+            .map((p, i) => (
+              <Dot
+                key={`max-${i}`}
+                x={p.x}
+                y={p.y}
+                r={5.5}
+                fill="oklch(0.65 0.15 165)"
+                stroke="oklch(0.92 0.008 220)"
+                strokeWidth={1.5}
               />
             ))}
 
-            {/* Axes */}
-            <ReferenceLine y={0} stroke={C.axis} strokeWidth={1} />
-            <ReferenceLine x={0} stroke={C.axis} strokeWidth={1} />
-
-            {/* Horizontal asymptotes */}
-            {features?.asymptotes.filter(a => a.kind === 'horizontal').map((a, i) => (
-              <ReferenceLine
-                key={`ha-${i}`} y={a.value}
-                stroke={C.horizAsymp} strokeDasharray="6 4" strokeWidth={1.5}
-                label={{ value: `y=${a.value}`, fill: C.horizAsymp, fontSize: 10, fontFamily: 'JetBrains Mono' }}
+          {/* ── Critical points (local minima) ──────────────────── */}
+          {criticalPoints
+            .filter(p => p.kind === 'local_min')
+            .map((p, i) => (
+              <Dot
+                key={`min-${i}`}
+                x={p.x}
+                y={p.y}
+                r={5.5}
+                fill="oklch(0.65 0.18 220)"
+                stroke="oklch(0.92 0.008 220)"
+                strokeWidth={1.5}
               />
             ))}
 
-            {/* Vertical asymptotes */}
-            {features?.asymptotes.filter(a => a.kind === 'vertical').map((a, i) => (
-              <ReferenceLine
-                key={`va-${i}`} x={a.value}
-                stroke={C.vertAsymp} strokeDasharray="4 3" strokeWidth={1.5}
-                label={{ value: `x=${a.value}`, fill: C.vertAsymp, fontSize: 10, fontFamily: 'JetBrains Mono', position: 'insideTopRight' }}
-              />
-            ))}
+          {/* ── Inflection points ───────────────────────────────── */}
+          {inflectionPoints.map((p, i) => (
+            <Dot
+              key={`inf-${i}`}
+              x={p.x}
+              y={p.y}
+              r={4.5}
+              fill="oklch(0.70 0.18 55)"
+              stroke="oklch(0.92 0.008 220)"
+              strokeWidth={1.5}
+            />
+          ))}
 
-            {/* Oblique asymptotes */}
-            {obliqueAsymptotes.map((a, i) => (
-              <Line
-                key={`oa-${i}`}
-                type="monotone" dataKey={`oblique_${i}`}
-                name={`Oblique: y=${a.slope}x${(a.intercept ?? 0) >= 0 ? '+' : ''}${a.intercept}`}
-                stroke={C.obliqueAsymp} strokeDasharray="8 4" strokeWidth={1.5}
-                dot={false} connectNulls
-              />
-            ))}
+          {/* ── Tangent point ───────────────────────────────────── */}
+          {tangentPoint && (
+            <Dot
+              x={tangentPoint.x}
+              y={tangentPoint.y}
+              r={6}
+              fill="oklch(0.65 0.20 300)"
+              stroke="oklch(0.92 0.008 220)"
+              strokeWidth={2}
+            />
+          )}
 
-            {/* Tangent line */}
-            {features?.tangentPoint && (
-              <Line
-                type="monotone" dataKey="tangent"
-                name={`Tangent at x=${features.tangentPoint.xTex}`}
-                stroke={C.tangent} strokeDasharray="6 3" strokeWidth={1.5}
-                dot={false} connectNulls
-              />
-            )}
-
-            {/* f''(x) */}
-            {showDerivatives && fppx && (
-              <Line type="monotone" dataKey="fppx" name="f''(x)"
-                stroke={C.fppx} strokeDasharray="2 4" strokeWidth={1.5}
-                dot={false} connectNulls={false}
-              />
-            )}
-
-            {/* f'(x) */}
-            {showDerivatives && fpx && (
-              <Line type="monotone" dataKey="fpx" name="f'(x)"
-                stroke={C.fpx} strokeDasharray="5 3" strokeWidth={1.5}
-                dot={false} connectNulls={false}
-              />
-            )}
-
-            {/* f(x) — drawn last so it's on top */}
-            {fx && (
-              <Line type="monotone" dataKey="fx" name="f(x)"
-                stroke={C.fx} strokeWidth={2.5}
-                dot={false} connectNulls={false}
-              />
-            )}
-
-            {/* Special point dots — rendered as reference lines with custom shapes */}
-            {maxPts.map((p, i) => (
-              <ReferenceLine key={`max-${i}`} x={p.x} y={p.y}
-                stroke="transparent"
-                label={<MaxDotLabel x={p.x} y={p.y} color={C.max} label="max" />}
-              />
-            ))}
-            {minPts.map((p, i) => (
-              <ReferenceLine key={`min-${i}`} x={p.x} y={p.y}
-                stroke="transparent"
-                label={<MinDotLabel x={p.x} y={p.y} color={C.min} label="min" />}
-              />
-            ))}
-            {inflPts.map((p, i) => (
-              <ReferenceLine key={`inf-${i}`} x={p.x} y={p.y}
-                stroke="transparent"
-                label={<InflectDotLabel x={p.x} y={p.y} color={C.inflect} label="inf" />}
-              />
-            ))}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
+          {/* ── Tooltip ─────────────────────────────────────────── */}
+          <Tooltip
+            contentStyle={{
+              background: 'oklch(0.27 0.03 250)',
+              border: '1px solid oklch(0.40 0.025 250)',
+              borderRadius: 6, color: 'oklch(0.92 0.008 220)',
+              fontSize: 12, fontFamily: 'JetBrains Mono, monospace',
+              padding: '8px 12px',
+            }}
+            formatter={(value: number) => value.toFixed(4)}
+            labelFormatter={(x: number) => `x = ${x.toFixed(4)}`}
+          />
+        </ComposedChart>
+      </ResponsiveContainer>
     </div>
-  );
-}
-
-/* ── Custom label components for special points ─────────────── */
-function MaxDotLabel({ viewBox, color, label }: any) {
-  if (!viewBox) return null;
-  const { x, y } = viewBox;
-  return (
-    <g>
-      <circle cx={x} cy={y} r={6} fill={color} stroke="#1e2535" strokeWidth={2} />
-      <text x={x + 9} y={y - 6} fill={color} fontSize={10} fontFamily="JetBrains Mono">{label}</text>
-    </g>
-  );
-}
-function MinDotLabel({ viewBox, color, label }: any) {
-  if (!viewBox) return null;
-  const { x, y } = viewBox;
-  return (
-    <g>
-      <circle cx={x} cy={y} r={6} fill={color} stroke="#1e2535" strokeWidth={2} />
-      <text x={x + 9} y={y + 14} fill={color} fontSize={10} fontFamily="JetBrains Mono">{label}</text>
-    </g>
-  );
-}
-function InflectDotLabel({ viewBox, color, label }: any) {
-  if (!viewBox) return null;
-  const { x, y } = viewBox;
-  return (
-    <g>
-      <polygon points={`${x},${y - 7} ${x + 6},${y + 4} ${x - 6},${y + 4}`}
-        fill={color} stroke="#1e2535" strokeWidth={1.5} />
-      <text x={x + 9} y={y + 4} fill={color} fontSize={10} fontFamily="JetBrains Mono">{label}</text>
-    </g>
   );
 }
